@@ -1,7 +1,7 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using RabbitMQ.Client;
-using System.Text;
+using System.Text.Json;
 
 // Monta o host genérico do .NET só para carregar a configuração
 // (appsettings.json, appsettings.Development.json, user-secrets, variáveis de ambiente).
@@ -38,22 +38,71 @@ await channel.ExchangeDeclareAsync(
     durable: true
 );
 
-// Publica 20 tarefas de uma vez, para dar trabalho aos workers.
-for (var i = 1; i <= 20; i++)
-{
-    var message = $"Order: #{i}";
-    var body = Encoding.UTF8.GetBytes(message); // AMQP transporta bytes, não strings
+// for (var i = 1; i <= 20; i++)
+// {
+//     var messageId = Guid.NewGuid().ToString();
 
-    // exchange: "" = exchange default; a routing key é o PRÓPRIO nome da fila.
-    // Com vários consumers na MESMA fila, o broker distribui as mensagens em
-    // round-robin: cada mensagem vai para UM único worker (competing consumers).
+//     var order = new
+//     {
+//         MessageId = messageId,
+//         OrderId = i,
+//         Amount = 250.00m,
+//         CreatedAt = DateTimeOffset.UtcNow
+//     };
+
+//     var body = JsonSerializer.SerializeToUtf8Bytes(order);
+
+//     var properties = new BasicProperties
+//     {
+//         MessageId = messageId,
+//         ContentType = "application/json"
+//     };
+
+//     await channel.BasicPublishAsync(
+//         exchange: exchangeName,
+//         routingKey: "orders.process",
+//         mandatory: false,
+//         basicProperties: properties,
+//         body: body
+//     );
+
+//     Console.WriteLine(
+//         $"[Producer] Published: {messageId} | Order: {i}");
+// }
+
+// LAB 8 - TESTE DE MENSAGEM DUPLICADA
+
+var messageId = "LAB8-DUPLICATE-001";
+
+var order = new
+{
+    MessageId = messageId,
+    OrderId = 1001,
+    Amount = 250.00m,
+    CreatedAt = DateTimeOffset.UtcNow
+};
+
+var body = JsonSerializer.SerializeToUtf8Bytes(order);
+
+var properties = new BasicProperties
+{
+    MessageId = messageId,
+    ContentType = "application/json"
+};
+
+// Publicar a mesma mensagem duas vezes.
+
+for (var i = 1; i <= 2; i++)
+{
     await channel.BasicPublishAsync(
         exchange: exchangeName,
         routingKey: "orders.process",
-        mandatory: false, // false = descarta em silêncio se a fila não existir
+        mandatory: false,
+        basicProperties: properties,
         body: body);
 
-    Console.WriteLine($"[Producer] Published: {message}");
+    Console.WriteLine(
+        $"[Producer] Published copy {i}: {messageId}");
 }
 
 static string GetRequiredSetting(IConfiguration configuration, string key)
