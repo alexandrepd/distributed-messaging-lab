@@ -26,8 +26,54 @@ var factory = new ConnectionFactory
 await using var connection = await factory.CreateConnectionAsync();
 await using var channel = await connection.CreateChannelAsync();
 
-const string queueName = "orders.work";
+// ======================================================
+// RABBITMQ TOPOLOGY
+// ======================================================
+const string mainExchange = "orders.main.exchange";
+const string retryExchange = "orders.retry.exchange";
+const string deadExchange = "orders.dlx";
 
+const string mainQueue = "orders.work.dlx";
+const string retryQueue = "orders.retry";
+const string deadQueue = "orders.dead";
+
+const string mainRouteKey = "orders.process";
+const string retryRouteKey = "orders.retry";
+const string deadRouteKey = "orders.dead";
+
+//declarea exchanges
+
+await channel.ExchangeDeclareAsync(mainExchange, ExchangeType.Direct, durable: true);
+await channel.ExchangeDeclareAsync(retryExchange, ExchangeType.Direct, durable: true);
+await channel.ExchangeDeclareAsync(deadExchange, ExchangeType.Direct, durable: true);
+
+// Declare Main Queue
+await channel.QueueDeclareAsync(mainQueue, durable: true, exclusive: false, autoDelete: false);
+
+// Declare Retry Queue
+var retryArguments = new Dictionary<string, object?>
+{
+    ["x-message-ttl"] = 5000,
+    ["x-dead-letter-exchange"] = mainExchange,
+    ["x-dead-letter-routing-key"] = mainRouteKey
+};
+await channel.QueueDeclareAsync(retryQueue, durable: true, exclusive: false, autoDelete: false, arguments: retryArguments);
+
+// Declare Dead Letter Queue
+await channel.QueueDeclareAsync(deadQueue, durable: true, exclusive: false, autoDelete: false);
+
+// Create Bindings
+await channel.QueueBindAsync(mainQueue, mainExchange, mainRouteKey);
+await channel.QueueBindAsync(retryQueue, retryExchange, retryRouteKey);
+await channel.QueueBindAsync(deadQueue, deadExchange, deadRouteKey);
+
+// ======================================================
+// CONSUMER CONFIGURATION
+// ======================================================
+
+const int maxAttempts = 3;
+
+// Process one unacknowledged message at a time.
 
 await channel.BasicQosAsync(
 prefetchSize: 0,
@@ -37,53 +83,148 @@ global: false
 
 var consumer = new AsyncEventingBasicConsumer(channel);
 
-// Callback disparado para cada mensagem que o broker entrega a ESTE worker.
-// Como todos os workers consomem a mesma fila, cada mensagem chega a um único worker.
 consumer.ReceivedAsync += async (sender, eventArgs) =>
 {
     var body = eventArgs.Body.ToArray(); // payload chega como bytes
     var message = Encoding.UTF8.GetString(body);
 
-    Console.WriteLine($"Received: {message}");
+    // Read retry counter from message headers.
+
+    var retryCount = GetRetryCount(eventArgs.BasicProperties.Headers);
+
+    var currentAttempt = retryCount + 1;
+
+    Console.WriteLine();
+    Console.WriteLine($"[Consumer] Received: {message}");
+    Console.WriteLine($"[Consumer] Attempt: {currentAttempt}/{maxAttempts}");
 
     try
     {
-        Console.WriteLine($"Processing: {message}");
-        await Task.Delay(1500);
+        // Simulate business processing.
+
+        Console.WriteLine($"[Consumer] Processing: {message}");
+
+        await Task.Delay(1000);
+
+        // Simulate an error for Order #5.
 
         if (message.Contains("Order: #5"))
-            throw new Exception($"Simulated processing error with message: [{message}]");
+        {
+            throw new Exception("Simulated processing error");
+        }
 
-        await channel.BasicRejectAsync(
+        await channel.BasicAckAsync(
             deliveryTag: eventArgs.DeliveryTag,
-            requeue: false
-        );
+            multiple: false);
 
-        Console.WriteLine($"ACK: [{message}]");
+        Console.WriteLine($"[Consumer] ACK: {message}");
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"Error processing message: {ex.Message}");
+        Console.WriteLine($"[Consumer] ERROR: {ex.Message}");
 
-        await channel.BasicNackAsync(
-            deliveryTag: eventArgs.DeliveryTag,
-            multiple: false,
-            requeue: false
-        );
+        if (currentAttempt < maxAttempts)
+        {
+            // Schedule another attempt.
 
-        Console.WriteLine($"NACK: {message}");
+            var newRetryCount = retryCount + 1;
+
+            var properties = new BasicProperties
+            {
+                Headers = new Dictionary<string, object?>
+                {
+                    ["x-retry-count"] = newRetryCount
+                }
+            };
+
+            // publish to Rerty Exchange
+            await channel.BasicPublishAsync(
+                exchange: retryExchange,
+                routingKey: retryRouteKey,
+                mandatory: false,
+                basicProperties: properties,
+                body: eventArgs.Body
+            );
+
+            // ACK original message only after publishing.
+
+            await channel.BasicNackAsync(
+                deliveryTag: eventArgs.DeliveryTag,
+                multiple: false,
+                requeue: false);
+
+            Console.WriteLine(
+                    $"[Consumer] RETRY scheduled: {message} " +
+                    $"(next attempt: {newRetryCount + 1})");
+        }
+        else
+        {
+            // Maximum attempts reached.
+            // Send message to Dead Letter Exchange.
+
+            var properties = new BasicProperties
+            {
+                Headers = new Dictionary<string, object?>
+                {
+                    ["x-retry-count"] = retryCount
+                }
+            };
+
+            await channel.BasicPublishAsync(
+                exchange: deadExchange,
+                routingKey: deadRouteKey,
+                mandatory: false,
+                basicProperties: properties,
+                body: eventArgs.Body
+            );
+
+            await channel.BasicAckAsync(
+                deliveryTag: eventArgs.DeliveryTag,
+                multiple: false);
+            
+            Console.WriteLine(
+                $"[Consumer] DEAD LETTER: {message}");
+        }
     }
 };
 
+// ======================================================
+// START CONSUMING
+// ======================================================
+
 await channel.BasicConsumeAsync(
-    queue: queueName,
+    queue: mainQueue,
     autoAck: false,
     consumer: consumer);
 
-Console.WriteLine($"Consumer listening on {queueName}");
-Console.WriteLine("Press ENTER to exit.");
+Console.WriteLine();
+Console.WriteLine($"[Consumer] Listening on {mainQueue}");
+Console.WriteLine("[Consumer] Press ENTER to exit.");
 
 Console.ReadLine();
+
+// ======================================================
+// HELPER METHODS
+// ======================================================
+
+static int GetRetryCount(IDictionary<string, object?>? headers)
+{
+    if (headers == null ||
+        !headers.TryGetValue("x-retry-count", out var value))
+    {
+        return 0;
+    }
+
+    return value switch
+    {
+        int number => number,
+        long number => checked((int)number),
+        byte[] bytes => int.Parse(
+            Encoding.UTF8.GetString(bytes)),
+        _ => Convert.ToInt32(value)
+    };
+}
+
 
 static string GetRequiredSetting(IConfiguration configuration, string key)
 {

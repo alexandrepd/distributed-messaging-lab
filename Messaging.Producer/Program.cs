@@ -26,18 +26,16 @@ var factory = new ConnectionFactory
 await using var connection = await factory.CreateConnectionAsync();
 await using var channel = await connection.CreateChannelAsync();
 
-const string queueName = "orders.work";
+const string exchangeName = "orders.main.exchange";
 
 // Work queue: aqui NÃO há exchange customizado. A fila é declarada diretamente
 // e as mensagens são publicadas no exchange DEFAULT (""), um direct exchange
 // implícito que roteia para a fila cujo nome é igual à routing key.
 // A declaração é idempotente: se a fila já existir com os mesmos parâmetros, não faz nada.
-await channel.QueueDeclareAsync(
-    queue: queueName,
-    durable: true,      // fila sobrevive a restart do broker
-    exclusive: false,   // outras conexões também podem usar a fila
-    autoDelete: false,  // não é apagada quando o último consumer sai
-    arguments: null
+await channel.ExchangeDeclareAsync(
+    exchange: exchangeName,
+    type: ExchangeType.Direct,
+    durable: true
 );
 
 // Publica 20 tarefas de uma vez, para dar trabalho aos workers.
@@ -50,8 +48,8 @@ for (var i = 1; i <= 20; i++)
     // Com vários consumers na MESMA fila, o broker distribui as mensagens em
     // round-robin: cada mensagem vai para UM único worker (competing consumers).
     await channel.BasicPublishAsync(
-        exchange: "",
-        routingKey: queueName,
+        exchange: exchangeName,
+        routingKey: "orders.process",
         mandatory: false, // false = descarta em silêncio se a fila não existir
         body: body);
 
