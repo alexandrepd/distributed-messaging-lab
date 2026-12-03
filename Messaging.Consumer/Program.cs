@@ -161,7 +161,7 @@ consumer.ReceivedAsync += async (sender, eventArgs) =>
         Console.WriteLine(
             $"[Consumer] DUPLICATE detected: {messageId}");
 
-        await channel.BasicAckAsync(
+        await channel.BasicAckAsync(            
             deliveryTag: eventArgs.DeliveryTag,
             multiple: false);
 
