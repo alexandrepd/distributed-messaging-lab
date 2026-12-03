@@ -5,6 +5,8 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using System.Text;
 using System.Text.Json;
+using Messaging.Consumer.Data;
+using Messaging.Consumer.Models;
 
 // ======================================================
 // HOST CONFIGURATION
@@ -18,6 +20,16 @@ var builder = Host.CreateApplicationBuilder(
     });
 
 var configuration = builder.Configuration;
+
+// ======================================================
+// SQL SERVER CONFIGURATION
+// ======================================================
+
+var connectionString = GetRequiredSetting(
+    configuration,
+    "ConnectionStrings:RabbitMQLab");
+
+var repository = new SqlMessageRepository(connectionString);
 
 // ======================================================
 // RABBITMQ CONNECTION
@@ -117,10 +129,6 @@ await channel.BasicQosAsync(
     prefetchCount: 1,
     global: false);
 
-// Temporary in-memory storage for processed messages.
-
-var processedMessages = new HashSet<string>();
-
 var consumer = new AsyncEventingBasicConsumer(channel);
 
 // ======================================================
@@ -154,21 +162,7 @@ consumer.ReceivedAsync += async (sender, eventArgs) =>
     Console.WriteLine($"[Consumer] Received: Order #{order.OrderId}");
     Console.WriteLine($"[Consumer] MessageId: {messageId}");
 
-    // 3. Check if message was already processed.
-
-    if (processedMessages.Contains(messageId))
-    {
-        Console.WriteLine(
-            $"[Consumer] DUPLICATE detected: {messageId}");
-
-        await channel.BasicAckAsync(            
-            deliveryTag: eventArgs.DeliveryTag,
-            multiple: false);
-
-        return;
-    }
-
-    // 4. Read retry counter.
+    // 3. Read retry counter.
 
     var retryCount = GetRetryCount(
         eventArgs.BasicProperties.Headers);
@@ -180,23 +174,41 @@ consumer.ReceivedAsync += async (sender, eventArgs) =>
 
     try
     {
-        // 5. Business processing.
+        // 4. Business processing.
 
         Console.WriteLine(
             $"[Consumer] Processing Order #{order.OrderId}");
 
-        await Task.Delay(1000);
-
         // Simulate processing failure for Order #5.
+        // This must happen BEFORE SQL persistence.
 
         if (order.OrderId == 5)
         {
             throw new Exception("Simulated processing error");
         }
 
-        // 6. Register successfully processed message.
+        // 5. Persist order and register MessageId atomically.
 
-        processedMessages.Add(messageId);
+        var processed = await repository.ProcessOrderAsync(
+            order,
+            cancellationToken: eventArgs.CancellationToken);
+
+        // 6. Handle duplicate messages.
+
+        if (!processed)
+        {
+            Console.WriteLine(
+                $"[Consumer] DUPLICATE detected: {messageId}");
+
+            await channel.BasicAckAsync(
+                deliveryTag: eventArgs.DeliveryTag,
+                multiple: false);
+
+            return;
+        }
+
+        Console.WriteLine(
+            $"[Consumer] SQL COMMIT: Order #{order.OrderId}");
 
         // 7. ACK original message.
 
@@ -340,14 +352,3 @@ static string GetRequiredSetting(
 
     return value;
 }
-
-// ======================================================
-// MESSAGE MODEL
-// ======================================================
-
-public record OrderMessage(
-    string MessageId,
-    int OrderId,
-    decimal Amount,
-    DateTimeOffset CreatedAt
-);

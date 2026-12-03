@@ -25,6 +25,7 @@ services:
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
     volumes:
       - sqlserver-data:/var/opt/mssql
+      - ./database/scripts:/Scripts/Scripts:ro
     restart: unless-stopped
 
 volumes:
