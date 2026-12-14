@@ -87,6 +87,11 @@ Para parar o RabbitMQ, execute:
 docker compose down
 ```
 
+## Integração contínua
+
+O GitHub Actions restaura e compila a solução da branch em cada push e pull
+request. O workflow não inicia o RabbitMQ nem executa testes de integração.
+
 ## Estrutura
 
 - `Messaging.Producer/`: aplicativo que publica mensagens.
