@@ -1,9 +1,26 @@
 # Distributed Messaging Lab
 
-Projeto de exemplo com dois aplicativos .NET que trocam mensagens por uma fila RabbitMQ:
+## Objetivo pedagógico
 
-- **Messaging.Producer** publica uma mensagem de pedido na fila `orders`.
-- **Messaging.Consumer** recebe e exibe as mensagens dessa fila.
+Explorar o exchange `fanout`: cada mensagem é difundida para todas as filas ligadas ao exchange, sem seleção por routing key.
+
+## Roteiro do exercício
+
+1. No Consumer, identifica as filas criadas para os serviços e confirma que cada uma está ligada a `orders.fanout.exchange`.
+2. Inicia o Consumer e o Producer. Observa que a mensagem publicada uma vez aparece nos diferentes consumidores/serviços.
+3. Desliga um serviço, publica outra mensagem e compara o resultado com a durabilidade e as declarações das filas.
+4. Altera temporariamente a routing key da publicação. Confirma que o tipo `fanout` não a usa para escolher as filas.
+
+## O que aprender
+
+Uma fila por subscrição permite que vários serviços independentes recebam uma cópia. Se vários consumers partilharem a mesma fila, eles competem pela mensagem em vez de receberem cópias individuais.
+
+## Perguntas para reflexão
+
+- Como adicionarias um novo serviço interessado em todos os eventos?
+- Quando seria melhor escolher `direct` ou `topic` em vez de `fanout`?
+
+Neste exercício, `Messaging.Producer` publica no exchange `orders.fanout.exchange`; `Messaging.Consumer` cria filas de serviço ligadas ao exchange. Cada fila recebe uma cópia da mensagem publicada.
 
 ## Requisitos
 
