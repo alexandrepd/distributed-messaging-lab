@@ -14,8 +14,7 @@ Os exemplos pedagógicos estão separados por branch. Para explorar um exercíci
 | [`exercicio-7-RetryPattern-DL`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-7-RetryPattern-DL) | Retry, dead-letter exchange e fila de mensagens mortas |
 | [`exercicio-8-Idempotency`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-8-Idempotency) | Idempotência com memória do processo |
 | [`exercicio-9-Idempotency-SQLServer`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-9-Idempotency-SQLServer) | Idempotência persistente com SQL Server |
-
-As branches `exercicio-10-Transactional-Outbox` e `lab-10-transactional-outbox` existem apenas localmente neste momento; não estão disponíveis no GitHub até serem publicadas. A branch `lab-10-transactional-outbox` ainda contém o snapshot do exercício 9, enquanto a branch `exercicio-10-Transactional-Outbox` tem alterações locais para o exercício Outbox.
+| [`exercicio-10-Transactional-Outbox`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-10-Transactional-Outbox) | Transactional Outbox: gravação transacional e publicação de eventos pendentes |
 
 ## Como usar o laboratório
 
