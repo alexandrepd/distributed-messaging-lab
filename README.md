@@ -1,9 +1,26 @@
 # Distributed Messaging Lab
 
-Projeto de exemplo com dois aplicativos .NET que trocam mensagens por uma fila RabbitMQ:
+## Objetivo pedagógico
 
-- **Messaging.Producer** publica uma mensagem de pedido na fila `orders`.
-- **Messaging.Consumer** recebe e exibe as mensagens dessa fila.
+Observar o padrão competing consumers: vários workers consomem da mesma fila `orders.work`, e cada mensagem é entregue a um worker, não a todos.
+
+## Roteiro do exercício
+
+1. Inicia dois Consumers em terminais diferentes, passando nomes distintos, por exemplo `dotnet run --project Messaging.Consumer -- worker-a` e `dotnet run --project Messaging.Consumer -- worker-b`.
+2. Publica várias mensagens com o Producer e compara os registos dos workers.
+3. Experimenta adicionar um pequeno atraso ao processamento de um worker e observa a distribuição.
+4. Considera o efeito de `autoAck: true`: a mensagem é considerada entregue antes de o processamento estar protegido por uma confirmação manual.
+
+## O que aprender
+
+Uma fila partilhada aumenta a capacidade de processamento através de concorrência e distribuição de carga. Neste exemplo, `autoAck` está ativo; a branch seguinte introduz ACK/NACK manuais e QoS para controlar melhor a entrega.
+
+## Perguntas para reflexão
+
+- Porque é que duas filas separadas produziriam cópias em vez de repartir o trabalho?
+- Como ajudaria `prefetch` quando os workers demoram tempos diferentes?
+
+Neste exercício, `Messaging.Producer` envia trabalho para a fila `orders.work` e várias instâncias de `Messaging.Consumer` partilham essa fila para processar mensagens em concorrência.
 
 ## Requisitos
 
