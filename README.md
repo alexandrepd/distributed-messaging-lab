@@ -1,9 +1,26 @@
 # Distributed Messaging Lab
 
-Projeto de exemplo com dois aplicativos .NET que trocam mensagens por uma fila RabbitMQ:
+## Objetivo pedagógico
 
-- **Messaging.Producer** publica uma mensagem de pedido na fila `orders`.
-- **Messaging.Consumer** recebe e exibe as mensagens dessa fila.
+Aprender a usar um exchange `topic` para encaminhar eventos através de routing keys compostas por palavras separadas por pontos e bindings com padrões.
+
+## Roteiro do exercício
+
+1. Lê a lista de eventos e routing keys em `Messaging.Producer/Program.cs`.
+2. Compara-a com as subscrições e padrões de binding em `Messaging.Consumer/Program.cs`.
+3. Executa os dois projetos e regista que filas recebem cada evento.
+4. Experimenta `*` (uma palavra) e `#` (zero ou mais palavras) nos bindings. Prevê o resultado antes de publicar e depois confirma-o.
+
+## O que aprender
+
+O Producer escolhe a routing key do evento, mas não conhece as filas. O exchange compara essa chave com cada binding; uma alteração ao padrão pode alargar ou restringir as subscrições sem alterar o Producer.
+
+## Perguntas para reflexão
+
+- Como subscreverias todos os eventos de um domínio, mas apenas uma ação de outro?
+- Que risco de manutenção existe quando os produtores e subscritores não partilham uma convenção de nomes?
+
+Neste exercício, `Messaging.Producer` publica eventos no exchange `orders.topic.exchange` com routing keys compostas; `Messaging.Consumer` cria filas e bindings com padrões para subscrever os eventos pretendidos.
 
 ## Requisitos
 
