@@ -1,5 +1,31 @@
 # Distributed Messaging Lab
 
+Este repositório é um laboratório progressivo de mensageria com RabbitMQ e .NET. A branch `main` contém o ponto de partida: um Producer envia pedidos para uma fila e um Consumer recebe e apresenta as mensagens.
+
+Os exemplos pedagógicos estão separados por branch. Para explorar um exercício, mude para a branch indicada e leia o README dessa branch:
+
+| Branch | Conceito |
+| --- | --- |
+| [`exercicio-2-direct-exchange-routing-keys`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-2-direct-exchange-routing-keys) | Exchange `direct` e encaminhamento por routing key |
+| [`exercicio-3-fanout-exchange`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-3-fanout-exchange) | Exchange `fanout` e difusão para várias filas |
+| [`exercicio-4-topic-exchange`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-4-topic-exchange) | Exchange `topic` e padrões de subscrição |
+| [`exercicio-5-Compenting-consumers`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-5-Compenting-consumers) | Workers concorrentes a partilhar uma work queue |
+| [`exercicio-6-Manual-ACK-NACK-Reject`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-6-Manual-ACK-NACK-Reject) | Confirmações manuais, rejeição e requeue |
+| [`exercicio-7-RetryPattern-DL`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-7-RetryPattern-DL) | Retry, dead-letter exchange e fila de mensagens mortas |
+| [`exercicio-8-Idempotency`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-8-Idempotency) | Idempotência com memória do processo |
+| [`exercicio-9-Idempotency-SQLServer`](https://github.com/alexandrepd/distributed-messaging-lab/tree/exercicio-9-Idempotency-SQLServer) | Idempotência persistente com SQL Server |
+
+As branches `exercicio-10-Transactional-Outbox` e `lab-10-transactional-outbox` existem apenas localmente neste momento; não estão disponíveis no GitHub até serem publicadas. A branch `lab-10-transactional-outbox` ainda contém o snapshot do exercício 9, enquanto a branch `exercicio-10-Transactional-Outbox` tem alterações locais para o exercício Outbox.
+
+## Como usar o laboratório
+
+1. Comece por esta branch e execute o fluxo Producer → RabbitMQ → Consumer.
+2. Escolha um exercício na tabela e mude de branch com `git switch <nome-da-branch>`.
+3. Leia o objetivo e o roteiro do README do exercício antes de executar.
+4. Compare a topologia, as mensagens e o comportamento observável com o exercício anterior.
+
+Cada exercício reutiliza o mesmo cenário de encomendas para tornar visível a diferença introduzida no padrão de mensageria.
+
 Projeto de exemplo com dois aplicativos .NET que trocam mensagens por uma fila RabbitMQ:
 
 - **Messaging.Producer** publica uma mensagem de pedido na fila `orders`.
