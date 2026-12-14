@@ -1,9 +1,27 @@
 # Distributed Messaging Lab
 
-Projeto de exemplo com dois aplicativos .NET que trocam mensagens por uma fila RabbitMQ:
+## Objetivo pedagógico
 
-- **Messaging.Producer** publica uma mensagem de pedido na fila `orders`.
-- **Messaging.Consumer** recebe e exibe as mensagens dessa fila.
+Implementar uma política de retry controlada com uma fila temporizada e encaminhar mensagens que excedem o limite para uma dead-letter queue (DLQ).
+
+## Roteiro do exercício
+
+1. Segue a topologia em `Messaging.Consumer/Program.cs`: exchange principal, exchange de retry e dead-letter exchange.
+2. Executa o Producer e observa o processamento normal.
+3. Provoca um erro de processamento. A aplicação permite até três tentativas; entre tentativas, a fila de retry aguarda cinco segundos antes de encaminhar a mensagem para a fila principal.
+4. Após a última falha, confirma que a mensagem é enviada para `orders.dead` em vez de entrar num ciclo infinito.
+5. Inspeciona os headers `x-retry-count` para acompanhar a tentativa.
+
+## O que aprender
+
+O Consumer publica a cópia para retry antes de rejeitar a entrega original. A fila de retry usa TTL e dead-letter routing para agendar a nova tentativa. Uma DLQ preserva mensagens que precisam de inspeção, em vez de as abandonar silenciosamente.
+
+## Perguntas para reflexão
+
+- Como mudarias o intervalo para aplicar backoff progressivo?
+- O que deve acontecer operacionalmente às mensagens acumuladas na DLQ?
+
+Neste exercício, `Messaging.Producer` publica eventos de encomenda e `Messaging.Consumer` aplica até três tentativas, com intervalo de cinco segundos, antes de encaminhar falhas finais para `orders.dead`.
 
 ## Requisitos
 
