@@ -44,7 +44,16 @@ var factory = new ConnectionFactory
 };
 
 await using var connection = await factory.CreateConnectionAsync();
-await using var channel = await connection.CreateChannelAsync();
+
+// Enable Publisher Confirms and confirmation tracking.
+// Used by Retry and Dead Letter publications.
+
+var channelOptions = new CreateChannelOptions(
+    publisherConfirmationsEnabled: true,
+    publisherConfirmationTrackingEnabled: true);
+
+await using var channel =
+    await connection.CreateChannelAsync(channelOptions);
 
 // ======================================================
 // RABBITMQ TOPOLOGY
@@ -62,7 +71,12 @@ const string mainRouteKey = "orders.process";
 const string retryRouteKey = "orders.retry";
 const string deadRouteKey = "orders.dead";
 
-// Declare Exchanges
+const int maxAttempts = 3;
+const int retryDelayMilliseconds = 5000;
+
+// ======================================================
+// DECLARE EXCHANGES
+// ======================================================
 
 await channel.ExchangeDeclareAsync(
     mainExchange, ExchangeType.Direct, durable: true);
@@ -73,7 +87,9 @@ await channel.ExchangeDeclareAsync(
 await channel.ExchangeDeclareAsync(
     deadExchange, ExchangeType.Direct, durable: true);
 
-// Declare Main Queue
+// ======================================================
+// DECLARE MAIN QUEUE
+// ======================================================
 
 await channel.QueueDeclareAsync(
     mainQueue,
@@ -81,11 +97,13 @@ await channel.QueueDeclareAsync(
     exclusive: false,
     autoDelete: false);
 
-// Declare Retry Queue
+// ======================================================
+// DECLARE RETRY QUEUE
+// ======================================================
 
 var retryArguments = new Dictionary<string, object?>
 {
-    ["x-message-ttl"] = 5000,
+    ["x-message-ttl"] = retryDelayMilliseconds,
     ["x-dead-letter-exchange"] = mainExchange,
     ["x-dead-letter-routing-key"] = mainRouteKey
 };
@@ -97,7 +115,9 @@ await channel.QueueDeclareAsync(
     autoDelete: false,
     arguments: retryArguments);
 
-// Declare Dead Letter Queue
+// ======================================================
+// DECLARE DEAD LETTER QUEUE
+// ======================================================
 
 await channel.QueueDeclareAsync(
     deadQueue,
@@ -105,7 +125,9 @@ await channel.QueueDeclareAsync(
     exclusive: false,
     autoDelete: false);
 
-// Create Bindings
+// ======================================================
+// CREATE BINDINGS
+// ======================================================
 
 await channel.QueueBindAsync(
     mainQueue, mainExchange, mainRouteKey);
@@ -120,9 +142,7 @@ await channel.QueueBindAsync(
 // CONSUMER CONFIGURATION
 // ======================================================
 
-const int maxAttempts = 3;
-
-// Process one unacknowledged message at a time.
+// Process one message at a time.
 
 await channel.BasicQosAsync(
     prefetchSize: 0,
@@ -139,61 +159,73 @@ consumer.ReceivedAsync += async (sender, eventArgs) =>
 {
     var body = eventArgs.Body.ToArray();
 
-    // 1. Deserialize JSON.
-
-    var order = JsonSerializer.Deserialize<OrderMessage>(body);
-
-    if (order == null)
-    {
-        throw new InvalidOperationException("Invalid order message");
-    }
-
-    // 2. Read and validate MessageId.
-
-    var messageId = eventArgs.BasicProperties.MessageId;
-
-    if (string.IsNullOrWhiteSpace(messageId) ||
-        messageId != order.MessageId)
-    {
-        throw new InvalidOperationException("Invalid MessageId");
-    }
-
-    Console.WriteLine();
-    Console.WriteLine($"[Consumer] Received: Order #{order.OrderId}");
-    Console.WriteLine($"[Consumer] MessageId: {messageId}");
-
-    // 3. Read retry counter.
+    var originalMessageId =
+        eventArgs.BasicProperties.MessageId;
 
     var retryCount = GetRetryCount(
         eventArgs.BasicProperties.Headers);
 
     var currentAttempt = retryCount + 1;
 
-    Console.WriteLine(
-        $"[Consumer] Attempt: {currentAttempt}/{maxAttempts}");
+    var messageId = originalMessageId;
 
     try
     {
-        // 4. Business processing.
+        // 1. Deserialize JSON.
+
+        var order = JsonSerializer.Deserialize<OrderMessage>(body);
+
+        if (order == null)
+        {
+            throw new InvalidOperationException(
+                "Invalid order message.");
+        }
+
+        // 2. Validate MessageId.
+
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            throw new InvalidOperationException(
+                "MessageId is missing.");
+        }
+
+        if (messageId != order.MessageId)
+        {
+            throw new InvalidOperationException(
+                "MessageId mismatch.");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine(
+            $"[Consumer] Received: Order #{order.OrderId}");
+
+        Console.WriteLine(
+            $"[Consumer] MessageId: {messageId}");
+
+        Console.WriteLine(
+            $"[Consumer] Attempt: {currentAttempt}/{maxAttempts}");
+
+        // 3. Business processing.
 
         Console.WriteLine(
             $"[Consumer] Processing Order #{order.OrderId}");
 
         // Simulate processing failure for Order #5.
-        // This must happen BEFORE SQL persistence.
 
         if (order.OrderId == 5)
         {
-            throw new Exception("Simulated processing error");
+            throw new InvalidOperationException(
+                "Simulated processing error.");
         }
 
-        // 5. Persist order and register MessageId atomically.
+        // 4. Persist MessageId atomically.
+        // The Producer already created the Order.
 
         var processed = await repository.ProcessOrderAsync(
             order,
             cancellationToken: eventArgs.CancellationToken);
 
-        // 6. Handle duplicate messages.
+        // 5. Handle duplicate messages.
 
         if (!processed)
         {
@@ -204,13 +236,16 @@ consumer.ReceivedAsync += async (sender, eventArgs) =>
                 deliveryTag: eventArgs.DeliveryTag,
                 multiple: false);
 
+            Console.WriteLine(
+                $"[Consumer] ACK duplicate: {messageId}");
+
             return;
         }
 
         Console.WriteLine(
             $"[Consumer] SQL COMMIT: Order #{order.OrderId}");
 
-        // 7. ACK original message.
+        // 6. ACK only after SQL COMMIT.
 
         await channel.BasicAckAsync(
             deliveryTag: eventArgs.DeliveryTag,
@@ -221,75 +256,99 @@ consumer.ReceivedAsync += async (sender, eventArgs) =>
     }
     catch (Exception ex)
     {
+        Console.WriteLine();
         Console.WriteLine(
             $"[Consumer] ERROR: {ex.Message}");
 
-        if (currentAttempt < maxAttempts)
+        // 7. Determine Retry or Dead Letter.
+
+        var isRetry = currentAttempt < maxAttempts;
+
+        var targetExchange = isRetry
+            ? retryExchange
+            : deadExchange;
+
+        var targetRoutingKey = isRetry
+            ? retryRouteKey
+            : deadRouteKey;
+
+        var nextRetryCount = isRetry
+            ? currentAttempt
+            : retryCount;
+
+        // Preserve existing headers.
+
+        var headers = eventArgs.BasicProperties.Headers == null
+            ? new Dictionary<string, object?>()
+            : new Dictionary<string, object?>(
+                eventArgs.BasicProperties.Headers);
+
+        headers["x-retry-count"] = nextRetryCount;
+
+        // Generate an ID if the original message was invalid
+        // and did not contain one.
+
+        var outgoingMessageId =
+            string.IsNullOrWhiteSpace(messageId)
+                ? Guid.NewGuid().ToString("N")
+                : messageId;
+
+        var properties = new BasicProperties
         {
-            // 8. Prepare next retry.
+            MessageId = outgoingMessageId,
+            ContentType = "application/json",
+            Headers = headers
+        };
 
-            var newRetryCount = retryCount + 1;
-
-            var properties = new BasicProperties
-            {
-                MessageId = messageId,
-                ContentType = "application/json",
-                Headers = new Dictionary<string, object?>
-                {
-                    ["x-retry-count"] = newRetryCount
-                }
-            };
-
-            // 9. Publish to Retry Exchange.
+        try
+        {
+            // 8. Publish Retry or Dead Letter.
+            // Publisher Confirms are enabled.
+            // mandatory = true detects unroutable messages.
 
             await channel.BasicPublishAsync(
-                exchange: retryExchange,
-                routingKey: retryRouteKey,
-                mandatory: false,
+                exchange: targetExchange,
+                routingKey: targetRoutingKey,
+                mandatory: true,
                 basicProperties: properties,
                 body: body);
 
-            // 10. ACK original message after publishing.
+            Console.WriteLine(
+                $"[Consumer] Publication confirmed: {targetExchange}");
+
+            // 9. ACK original only after confirmed publication.
 
             await channel.BasicAckAsync(
                 deliveryTag: eventArgs.DeliveryTag,
                 multiple: false);
 
-            Console.WriteLine(
-                $"[Consumer] RETRY scheduled: Order #{order.OrderId} " +
-                $"(next attempt: {newRetryCount + 1})");
+            if (isRetry)
+            {
+                Console.WriteLine(
+                    $"[Consumer] RETRY scheduled: {outgoingMessageId} " +
+                    $"(next attempt: {currentAttempt + 1})");
+            }
+            else
+            {
+                Console.WriteLine(
+                    $"[Consumer] DEAD LETTER: {outgoingMessageId}");
+            }
         }
-        else
+        catch (Exception publishException)
         {
-            // 11. Maximum attempts reached.
-
-            var properties = new BasicProperties
-            {
-                MessageId = messageId,
-                ContentType = "application/json",
-                Headers = new Dictionary<string, object?>
-                {
-                    ["x-retry-count"] = retryCount
-                }
-            };
-
-            // 12. Publish to Dead Letter Exchange.
-
-            await channel.BasicPublishAsync(
-                exchange: deadExchange,
-                routingKey: deadRouteKey,
-                mandatory: false,
-                basicProperties: properties,
-                body: body);
-
-            // 13. ACK original message.
-
-            await channel.BasicAckAsync(
-                deliveryTag: eventArgs.DeliveryTag,
-                multiple: false);
+            // Do not ACK the original message if publication fails.
 
             Console.WriteLine(
-                $"[Consumer] DEAD LETTER: Order #{order.OrderId}");
+                $"[Consumer] RETRY/DLQ publication failed: " +
+                publishException.Message);
+
+            Console.WriteLine(
+                "[Consumer] Original message will be requeued.");
+
+            await channel.BasicNackAsync(
+                deliveryTag: eventArgs.DeliveryTag,
+                multiple: false,
+                requeue: true);
         }
     }
 };
@@ -304,8 +363,14 @@ await channel.BasicConsumeAsync(
     consumer: consumer);
 
 Console.WriteLine();
-Console.WriteLine($"[Consumer] Listening on {mainQueue}");
-Console.WriteLine("[Consumer] Press ENTER to exit.");
+Console.WriteLine(
+    $"[Consumer] Listening on {mainQueue}");
+
+Console.WriteLine(
+    "[Consumer] Publisher Confirms enabled.");
+
+Console.WriteLine(
+    "[Consumer] Press ENTER to exit.");
 
 Console.ReadLine();
 
@@ -313,7 +378,8 @@ Console.ReadLine();
 // HELPER METHODS
 // ======================================================
 
-static int GetRetryCount(IDictionary<string, object?>? headers)
+static int GetRetryCount(
+    IDictionary<string, object?>? headers)
 {
     if (headers == null ||
         !headers.TryGetValue("x-retry-count", out var value))

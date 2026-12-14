@@ -36,6 +36,7 @@ public sealed class SqlMessageRepository
         try
         {
             // 1. Register MessageId.
+            // The primary key guarantees idempotency.
 
             const string insertMessageSql = """
                 INSERT INTO dbo.ProcessedMessages
@@ -44,52 +45,18 @@ public sealed class SqlMessageRepository
                     (@MessageId, SYSUTCDATETIME());
                 """;
 
-            await using (var command = new SqlCommand(
+            await using var command = new SqlCommand(
                 insertMessageSql,
                 connection,
-                transaction))
-            {
-                command.Parameters.AddWithValue(
-                    "@MessageId",
-                    order.MessageId);
+                transaction);
 
-                await command.ExecuteNonQueryAsync(cancellationToken);
-            }
+            command.Parameters.AddWithValue(
+                "@MessageId",
+                order.MessageId);
 
-            // 2. Register business operation.
+            await command.ExecuteNonQueryAsync(cancellationToken);
 
-            const string insertOrderSql = """
-                INSERT INTO dbo.Orders
-                    (OrderId, MessageId, Amount, CreatedAt)
-                VALUES
-                    (@OrderId, @MessageId, @Amount, @CreatedAt);
-                """;
-
-            await using (var command = new SqlCommand(
-                insertOrderSql,
-                connection,
-                transaction))
-            {
-                command.Parameters.AddWithValue(
-                    "@OrderId",
-                    order.OrderId);
-
-                command.Parameters.AddWithValue(
-                    "@MessageId",
-                    order.MessageId);
-
-                command.Parameters.AddWithValue(
-                    "@Amount",
-                    order.Amount);
-
-                command.Parameters.AddWithValue(
-                    "@CreatedAt",
-                    order.CreatedAt);
-
-                await command.ExecuteNonQueryAsync(cancellationToken);
-            }
-
-            // 3. Commit transaction.
+            // 2. Commit transaction.
 
             await transaction.CommitAsync(cancellationToken);
 
@@ -102,6 +69,7 @@ public sealed class SqlMessageRepository
                 StringComparison.OrdinalIgnoreCase))
         {
             // MessageId already exists.
+            // This event was previously processed.
 
             await transaction.RollbackAsync(CancellationToken.None);
 

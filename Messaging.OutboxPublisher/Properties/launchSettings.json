@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Messaging.OutboxPublisher": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
