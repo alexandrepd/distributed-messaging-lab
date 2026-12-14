@@ -1,9 +1,26 @@
 # Distributed Messaging Lab
 
-Projeto de exemplo com dois aplicativos .NET que trocam mensagens por uma fila RabbitMQ:
+## Objetivo pedagógico
 
-- **Messaging.Producer** publica uma mensagem de pedido na fila `orders`.
-- **Messaging.Consumer** recebe e exibe as mensagens dessa fila.
+Distinguir confirmação manual (`ACK`), rejeição (`Reject`) e rejeição de uma ou várias mensagens (`NACK`) no ciclo de vida de uma entrega RabbitMQ.
+
+## Roteiro do exercício
+
+1. Confirma que o Consumer usa `autoAck: false` e configura QoS para limitar mensagens não confirmadas.
+2. Executa o fluxo normal e observa que o Consumer confirma com ACK depois de processar.
+3. Analisa os caminhos de erro: compara `BasicRejectAsync` e `BasicNackAsync`, incluindo a opção `requeue: false`.
+4. Verifica no RabbitMQ Management se as mensagens continuam na fila, regressam para reprocessamento ou deixam a fila.
+
+## O que aprender
+
+Com ACK manual, o broker pode voltar a entregar mensagens ainda não confirmadas após uma falha do Consumer. `requeue: false` não significa retry automático: sem uma dead-letter exchange configurada, uma mensagem rejeitada pode ser descartada.
+
+## Perguntas para reflexão
+
+- Em que ponto do processamento é seguro enviar ACK?
+- Que consequências teria usar `requeue: true` para um erro que nunca poderá ser resolvido?
+
+Neste exercício, `Messaging.Producer` envia trabalho para `orders.work` e `Messaging.Consumer` controla a confirmação de cada entrega com ACK, NACK ou Reject manual.
 
 ## Requisitos
 
