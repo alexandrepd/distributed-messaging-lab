@@ -1,9 +1,26 @@
 # Distributed Messaging Lab
 
-Projeto de exemplo com dois aplicativos .NET que trocam mensagens por uma fila RabbitMQ:
+## Objetivo pedagógico
 
-- **Messaging.Producer** publica uma mensagem de pedido na fila `orders`.
-- **Messaging.Consumer** recebe e exibe as mensagens dessa fila.
+Demonstrar idempotência no Consumer: receber a mesma mensagem mais de uma vez não deve repetir o efeito do processamento.
+
+## Roteiro do exercício
+
+1. Executa o Producer, que envia cópias com o mesmo `MessageId`.
+2. Observa no Consumer que a primeira cópia é processada e as seguintes são reconhecidas como duplicadas.
+3. Confirma que as cópias duplicadas também recebem ACK; sem isso, poderiam voltar à fila e ser entregues repetidamente.
+4. Reinicia o Consumer e publica novamente. A estrutura `HashSet` é apenas memória do processo, por isso o histórico de IDs começa vazio.
+
+## O que aprender
+
+O `MessageId` identifica a operação para a lógica da aplicação, mas RabbitMQ não elimina duplicados automaticamente. A deduplicação em memória é útil para compreender o padrão, mas não é durável nem partilhada entre múltiplas instâncias.
+
+## Perguntas para reflexão
+
+- O que acontece se duas instâncias processarem a mesma mensagem ao mesmo tempo?
+- Que armazenamento persistente poderia substituir o `HashSet` para sobreviver a reinícios?
+
+Neste exercício, `Messaging.Producer` envia cópias com o mesmo identificador e `Messaging.Consumer` usa um `HashSet` em memória para reconhecer duplicados, mantendo também a topologia de retry/DLQ.
 
 ## Requisitos
 
