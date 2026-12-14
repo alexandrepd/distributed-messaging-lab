@@ -1,9 +1,26 @@
 # Distributed Messaging Lab
 
-Projeto de exemplo com dois aplicativos .NET que trocam mensagens por uma fila RabbitMQ:
+## Objetivo pedagógico
 
-- **Messaging.Producer** publica uma mensagem de pedido na fila `orders`.
-- **Messaging.Consumer** recebe e exibe as mensagens dessa fila.
+Perceber como um exchange `direct` encaminha uma mensagem somente para as filas cujo binding tem uma routing key exatamente igual à routing key publicada.
+
+## Roteiro do exercício
+
+1. Compara o exchange `orders.exchange` e as routing keys declaradas em `Messaging.Producer/Program.cs` e `Messaging.Consumer/Program.cs`.
+2. Executa o Consumer e depois o Producer. Neste exemplo, o Producer publica com `orders.cancelled`, enquanto a fila do Consumer está ligada com `orders.created`; por isso, a mensagem não deve chegar a essa fila.
+3. Altera uma das routing keys para que coincidam e executa novamente. Observa a entrega.
+4. Experimenta criar outra fila ligada com uma routing key diferente e publica mensagens para ambas.
+
+## O que aprender
+
+O Producer publica no exchange e não precisa conhecer os nomes das filas. O exchange aplica a regra de encaminhamento. Uma routing key sem binding correspondente não é entregue a esta fila; em produção, considera `mandatory` ou outra estratégia para detetar mensagens não encaminhadas.
+
+## Perguntas para reflexão
+
+- O que acontece se duas filas estiverem ligadas com a mesma routing key?
+- Em que difere este encaminhamento de publicar diretamente para uma fila?
+
+Neste exercício, `Messaging.Producer` publica no exchange `orders.exchange` com a routing key `orders.cancelled`; `Messaging.Consumer` liga a fila `orders.created` com uma chave diferente. O cenário demonstra que um exchange `direct` só entrega quando as routing keys coincidem.
 
 ## Requisitos
 
